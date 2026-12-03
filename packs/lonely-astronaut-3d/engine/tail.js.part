@@ -1,0 +1,10 @@
+
+window.renderShot = (name, u, T, t) => {
+  seed = 1234 + Math.floor(t * 24);
+  const r = SHOTS[name](u, T, t) || {};
+  if (r.focus !== undefined) bokeh.uniforms.focus.value = r.focus;
+  composer.render();
+  return renderer.domElement.toDataURL('image/jpeg', 0.93);
+};
+window.ready = true;
+</script></body></html>

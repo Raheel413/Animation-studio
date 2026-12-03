@@ -1,0 +1,59 @@
+
+// =====================================================================
+// SHOT SYSTEM
+// =====================================================================
+const RP = composer.passes[0];
+function useScene(sc, camera) { RP.scene = sc; RP.camera = camera; bokeh.scene = sc; bokeh.camera = camera; bokeh.materialDepth && 0; }
+const scam = new THREE.PerspectiveCamera(35, W / H, 0.05, 60000);
+const lerp = (a, b, k) => a + (b - a) * k;
+
+const SHOTS = {};
+let G = 0; // global episode time (s)
+
+// ---------- SPACE SHOTS ----------
+function spaceCommon(t, detail) {
+  jup.material.uniforms.time.value = t * 0.15; jup.rotation.y = 0; jup.material.uniforms.detailAmt.value = detail; jup.material.uniforms.detailScale.value = 40; pipSpace.visible = false; chute.visible = false; jupAtm.material.uniforms.k.value = 0.55;
+  plasmaMat.uniforms.t.value = t; wakeMat.uniforms.t.value = t; useScene(space, scam); if (ship.parent !== space) space.add(ship); if (pipSpace.parent !== space) space.add(pipSpace); if (chute.parent !== space) space.add(chute); ship.rotation.set(0, 0, 0);
+  bloom.strength = 0.45; bloom.threshold = 0.9; bloom.radius = 0.35;
+}
+// 1: "it stops looking like a planet and starts looking like a wall" - pull back from the ship until it's a speck
+SHOTS.sp_wall = (u, T, t) => {
+  spaceCommon(t, 0.35);
+  const P = jupPoint(8, 196, 140); ship.position.copy(P);
+  const down = P.clone().normalize().negate(); const east = v3(0, 1, 0).cross(down).normalize(); const north = down.clone().cross(east).normalize();
+  ship.quaternion.setFromRotationMatrix(new THREE.Matrix4().lookAt(v3(0, 0, 0), east.clone().multiplyScalar(-1).addScaledVector(down, 0.15), north));
+  const d = lerp(10, 260, Math.pow(u, 1.6));
+  scam.fov = 38; scam.position.copy(P).addScaledVector(down, -d).addScaledVector(north, d * 0.25).addScaledVector(east, d * 0.35);
+  scam.up.copy(north); scam.lookAt(P.clone().addScaledVector(down, 60)); scam.updateProjectionMatrix();
+  plasmaMat.uniforms.I.value = 0; chute.visible = false; pipSpace.visible = false;
+  bokeh.uniforms.aperture.value = 0.0; return { focus: d };
+};
+// 8: rivers of cloud + the Great Red Spot below
+SHOTS.sp_rivers = (u, T, t) => {
+  spaceCommon(t, 0.5);
+  const lon = 196 + 5 * u; const P = jupPoint(-12, lon, 320); ship.position.copy(P);
+  const up = P.clone().normalize(); const fwd = v3(-Math.sin(lon * Math.PI / 180), 0, Math.cos(lon * Math.PI / 180)).normalize(); const side = fwd.clone().cross(up).normalize();
+  ship.quaternion.setFromRotationMatrix(new THREE.Matrix4().lookAt(v3(0, 0, 0), fwd.clone().multiplyScalar(-1).addScaledVector(up, -0.3), up));
+  const grs = jupPoint(-22, 206, 0);
+  scam.fov = 44; scam.position.copy(P).addScaledVector(fwd, -14).addScaledVector(up, 5).addScaledVector(side, -7);
+  scam.up.copy(up); scam.lookAt(grs.clone().lerp(P, 0.55)); scam.updateProjectionMatrix();
+  plasmaMat.uniforms.I.value = 0; wakeMat.uniforms.I.value = 0; plasmaL.intensity = 0; chute.visible = false; pipSpace.visible = false; bokeh.uniforms.aperture.value = 0.0;
+};
+// 10: contact - plasma builds around the shield
+SHOTS.sp_entry = (u, T, t) => {
+  spaceCommon(t, 0.6);
+  const P = jupPoint(-12, 212, 6 - 3 * u); ship.position.copy(P);
+  const up = P.clone().normalize(); const fwd = v3(-Math.sin(212 * Math.PI / 180), 0, Math.cos(212 * Math.PI / 180)).normalize().addScaledVector(up, -0.25).normalize();
+  ship.quaternion.setFromRotationMatrix(new THREE.Matrix4().lookAt(v3(0, 0, 0), fwd.clone().multiplyScalar(-1), up));
+  const side = fwd.clone().cross(up).normalize(); const sh = 0.05 * u * u;
+  scam.fov = 34; scam.position.copy(P).addScaledVector(side, 13).addScaledVector(fwd, 3).addScaledVector(up, 2.5).add(v3((rnd() - .5) * sh, (rnd() - .5) * sh, (rnd() - .5) * sh));
+  scam.up.copy(up); scam.lookAt(P.clone().addScaledVector(fwd, 2)); scam.updateProjectionMatrix();
+  const I = seg(u, 0.05, 0.6); plasmaMat.uniforms.I.value = 1.2 * I; plasmaMat.uniforms.hot.value = seg(u, 0.4, 1.0); wakeMat.uniforms.I.value = 0.35 * I; wakeMat.uniforms.hot.value = 0.3; plasmaL.intensity = 40 * I;
+  chute.visible = false; pipSpace.visible = false; bokeh.uniforms.aperture.value = 0.0;
+};
+
+SHOTS.sp_full = (u, T, t) => { spaceCommon(t, 0.0); scam.fov = 30; scam.up.set(0, 1, 0); scam.position.copy(SUN_DIR).multiplyScalar(4200).add(v3(0, 600, 0)); scam.lookAt(0, 0, 0); scam.updateProjectionMatrix(); plasmaMat.uniforms.I.value = 0; wakeMat.uniforms.I.value = 0; bokeh.uniforms.aperture.value = 0; };
+
+const dbgScene = new THREE.Scene(); const dbgCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 2); dbgCam.position.z = 1;
+{ const m = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.MeshBasicMaterial({ map: jupTex })); dbgScene.add(m); dbgScene.userData.m = m; }
+SHOTS.dbg_tex = (u) => { const m = dbgScene.userData.m; m.material.map.repeat.set(u > 0 ? 0.25 : 1, u > 0 ? 0.5 : 1); m.material.map.offset.set(u > 0 ? 0.5 : 0, u > 0 ? 0.25 : 0); useScene(dbgScene, dbgCam); bokeh.uniforms.aperture.value = 0; bloom.strength = 0; };

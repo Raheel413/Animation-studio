@@ -1,0 +1,75 @@
+
+// =====================================================================
+// CABIN ADDITIONS for episode 3
+// =====================================================================
+// Pip on its cradle (console, right of centre, near the red button)
+const cradle = cast(new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.17, 0.05, 32), M.dark)); cradle.position.set(0.42, 0.93, -0.02); con.add(cradle);
+const pipCab = makePip(0.13); pipCab.position.set(0.42, 1.01, -0.02); pipCab.rotation.y = Math.PI + 0.3; con.add(pipCab);
+// archive card: a printed photo of the Galileo probe, taped to the console
+const cardT = canvasTex(512, 360, (g, w, h) => {
+  g.fillStyle = '#e9e4d8'; g.fillRect(0, 0, w, h); g.fillStyle = '#20232a'; g.fillRect(18, 18, w - 36, 230);
+  const gr = g.createRadialGradient(256, 120, 10, 256, 120, 200); gr.addColorStop(0, '#5a4a3c'); gr.addColorStop(1, '#14161c'); g.fillStyle = gr; g.fillRect(18, 18, w - 36, 230);
+  g.fillStyle = '#c9a46a'; g.beginPath(); g.ellipse(256, 150, 90, 40, 0, 0, Math.PI); g.fill(); g.fillStyle = '#d9d6cc'; g.fillRect(205, 95, 102, 55); g.beginPath(); g.ellipse(256, 95, 51, 16, 0, Math.PI, 0); g.fill();
+  g.fillStyle = '#2a3550'; g.font = 'bold 30px monospace'; g.fillText('GALILEO PROBE', 24, 290); g.font = '24px monospace'; g.fillText('7 DEC 1995  ·  57 MIN', 24, 326);
+  g.fillStyle = 'rgba(80,70,60,0.15)'; noiseFill(g, w, h, 3000, 0.3, 2);
+});
+const card = new THREE.Mesh(new THREE.PlaneGeometry(0.13, 0.092), new THREE.MeshStandardMaterial({ map: cardT, roughness: 0.85 })); card.position.set(0.05, 0.935, -0.2); card.rotation.set(-Math.PI / 2 + 0.25, 0, 0.18); con.add(card);
+const tape = new THREE.Mesh(new THREE.PlaneGeometry(0.04, 0.015), new THREE.MeshStandardMaterial({ color: 0xd8d0b8, roughness: 0.6, transparent: true, opacity: 0.8 })); tape.position.set(0.0, 0.937, -0.155); tape.rotation.copy(card.rotation); con.add(tape);
+// amber comms button (the only warm light reserved for home)
+const commBtn = new THREE.Mesh(new THREE.CylinderGeometry(0.026, 0.026, 0.025, 24), new THREE.MeshStandardMaterial({ color: 0x3a2a14, emissive: 0xff9a30, emissiveIntensity: 0.05 }));
+commBtn.position.set(-0.22, 0.92, -0.1); commBtn.rotation.x = 0.25; con.add(commBtn);
+const commL = new THREE.PointLight(0xffa040, 0, 2.2, 1.6); commL.position.set(-0.22, 1.02, -0.2); con.add(commL);
+// second sticky note: "PIP", appears on the empty cradle near the end
+const pipNoteT = canvasTex(256, 256, (g, w, h) => { g.fillStyle = '#e6d36a'; g.fillRect(0, 0, w, h); g.fillStyle = 'rgba(0,0,0,0.08)'; g.fillRect(0, 0, w, 30); g.fillStyle = '#2a3550'; g.font = 'italic bold 92px "Comic Sans MS", cursive'; g.save(); g.translate(40, 160); g.rotate(-0.08); g.fillText('PIP', 0, 0); g.restore(); });
+const pipNote = new THREE.Mesh(new THREE.PlaneGeometry(0.09, 0.09), new THREE.MeshStandardMaterial({ map: pipNoteT, roughness: 0.9 })); pipNote.position.set(0.42, 0.958, -0.02); pipNote.rotation.set(-Math.PI / 2 + 0.25, 0, -0.1); pipNote.visible = false; con.add(pipNote);
+// holographic corridor schematic floating above the console
+const holoC = document.createElement('canvas'); holoC.width = 1024; holoC.height = 512; const holoT = new THREE.CanvasTexture(holoC);
+const holo = new THREE.Mesh(new THREE.PlaneGeometry(0.9, 0.45), new THREE.MeshBasicMaterial({ map: holoT, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, toneMapped: false }));
+holo.position.set(0.0, 1.42, 0.15); holo.rotation.y = Math.PI; holo.visible = false; con.add(holo);
+const holoL = new THREE.PointLight(0x5fd8ff, 0, 2, 1.6); holoL.position.set(0, 1.4, 0); con.add(holoL);
+function drawHolo(k, hl) { // k: 0..1 build-in, hl: 0 none, 1 shallow line, 2 deep line
+  const g = holoC.getContext('2d'); g.clearRect(0, 0, 1024, 512);
+  g.strokeStyle = `rgba(110,220,255,${0.6 * k})`; g.lineWidth = 3;
+  g.beginPath(); g.arc(512, 1500, 1180, Math.PI * 1.32, Math.PI * 1.68); g.stroke(); // planet limb
+  g.setLineDash([10, 10]); g.strokeStyle = `rgba(110,220,255,${0.35 * k})`; g.beginPath(); g.arc(512, 1500, 1110, Math.PI * 1.32, Math.PI * 1.68); g.stroke(); g.setLineDash([]);
+  const lineC = (i) => (hl === i ? 'rgba(255,80,60,0.95)' : `rgba(255,90,70,${0.45 * k})`);
+  g.strokeStyle = lineC(1); g.lineWidth = hl === 1 ? 5 : 2; g.beginPath(); g.arc(512, 1500, 1150, Math.PI * 1.33, Math.PI * 1.67); g.stroke();
+  g.strokeStyle = lineC(2); g.lineWidth = hl === 2 ? 5 : 2; g.beginPath(); g.arc(512, 1500, 1095, Math.PI * 1.33, Math.PI * 1.67); g.stroke();
+  // ship path: in from the left, dips, out to the right
+  g.strokeStyle = `rgba(230,250,255,${0.95 * k})`; g.lineWidth = 4; g.beginPath();
+  for (let i = 0; i <= 60; i++) { const x = 60 + i * 15; const y = 90 + 290 * (1 - Math.pow((x - 512) / 452, 2)); if (i / 60 > k) break; i ? g.lineTo(x, y) : g.moveTo(x, y); } g.stroke();
+  g.font = 'bold 26px monospace'; g.fillStyle = `rgba(255,120,100,${hl === 1 ? 1 : 0.55 * k})`; g.fillText('TOO SHALLOW · LOST IN SPACE', 70, 470 - 0);
+  g.fillStyle = `rgba(255,120,100,${hl === 2 ? 1 : 0.55 * k})`; g.fillText('TOO DEEP', 760, 470); if (hl === 2) { g.font = '22px monospace'; g.fillText('GALILEO · 1995', 760, 500); }
+  holoT.needsUpdate = true;
+}
+// screen modes: 'o2' (look-test), 'engine', 'dose', 'g', 'corridor', 'clock'
+let screenMode = 'engine', screenVal = 0, radarMode = 'radar';
+function drawScreens2(t) {
+  drawScreens(t);
+  const o = o2C.getContext('2d'); o.fillStyle = '#140a02'; o.fillRect(0, 0, 256, 128);
+  const red = '#ff4a3a', amb = '#ffae4a';
+  if (screenMode === 'engine') { o.fillStyle = (Math.floor(t * 1.5) % 2) ? red : '#7a2018'; o.font = 'bold 26px monospace'; o.fillText('MAIN ENGINE', 18, 46); o.font = 'bold 40px monospace'; o.fillText('OFFLINE', 18, 100); }
+  else if (screenMode === 'dose') { o.fillStyle = amb; o.font = 'bold 22px monospace'; o.fillText('RAD DOSE', 16, 34); o.font = 'bold 48px monospace'; o.fillText(`${screenVal.toFixed(2)}`, 16, 96); o.font = '18px monospace'; o.fillText('Sv', 200, 96); }
+  else if (screenMode === 'g') { o.fillStyle = red; o.font = 'bold 24px monospace'; o.fillText('DECEL', 16, 34); o.font = 'bold 60px monospace'; o.fillText(`${screenVal.toFixed(1)} G`, 16, 100); }
+  else if (screenMode === 'corridor') { o.fillStyle = (Math.floor(t * 3) % 2) ? red : '#5a1410'; o.font = 'bold 24px monospace'; o.fillText('BELOW', 16, 46); o.font = 'bold 40px monospace'; o.fillText('CORRIDOR', 16, 100); }
+  else if (screenMode === 'clock') { o.fillStyle = amb; o.font = 'bold 22px monospace'; o.fillText('SHIP TIME', 16, 34); o.font = 'bold 52px monospace'; o.fillText(screenVal >= 1 ? 'SUN 21:00' : 'SUN 20:59', 6, 98); }
+  else if (screenMode === 'home') { o.fillStyle = '#7fe0ff'; o.font = 'bold 22px monospace'; o.fillText('CAPTURED', 16, 40); o.font = 'bold 30px monospace'; o.fillText('TRAJ: HOME', 16, 92); }
+  o2T.needsUpdate = true;
+}
+// porthole backdrop modes: space Jupiter / plasma / clouds
+const portBack = new THREE.Mesh(new THREE.PlaneGeometry(6, 6), new THREE.MeshBasicMaterial({ map: deckTex.clone(), color: 0xffffff, toneMapped: true }));
+portBack.material.map.repeat.set(1.5, 1.5); portBack.material.map.wrapS = portBack.material.map.wrapT = THREE.RepeatWrapping; portBack.material.map.needsUpdate = true;
+portBack.position.set(-0.38, 1.5, -2.4); portBack.visible = false; room.add(portBack);
+const portGlow = new THREE.Mesh(new THREE.CircleGeometry(0.62, 48), new THREE.MeshBasicMaterial({ color: 0xff9ab8, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false }));
+portGlow.position.set(-0.38, 1.5, -1.6); room.add(portGlow);
+const portL = new THREE.PointLight(0xffb0c8, 0, 6, 1.2); portL.position.set(-0.38, 1.5, -1.2); room.add(portL);
+// visor live feed from Pip (render target from the cloud scene)
+const feedRT = new THREE.WebGLRenderTarget(640, 360, { colorSpace: THREE.SRGBColorSpace });
+const visorFeed = new THREE.Mesh(visor.geometry, new THREE.MeshBasicMaterial({ map: feedRT.texture, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false }));
+visorFeed.position.copy(visor.position); visorFeed.scale.setScalar(1.002); head.add(visorFeed);
+// Jupiter reflection environment for the visor (cold open)
+const jupEnv = pmrem.fromEquirectangular(jupTex).texture;
+const stdVisorEnv = null;
+// stick / handle the right hand grips during the climb
+const stick = cast(new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.022, 0.16, 16), M.dark)); stick.position.set(0.26, 0.98, -0.12); stick.rotation.x = -0.4; con.add(stick);
+const stickKnob = cast(new THREE.Mesh(new THREE.SphereGeometry(0.028, 16, 12), M.dark)); stickKnob.position.set(0.26, 1.055, -0.15); con.add(stickKnob);

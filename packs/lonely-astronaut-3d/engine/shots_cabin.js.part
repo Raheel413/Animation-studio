@@ -1,0 +1,79 @@
+// ---------- CABIN SHOTS ----------
+const P_ = (o) => Object.assign({ turn: 0, yaw: 0.12, pitch: 0.06, roll: 0, blink: [], droop: 0, wide: 0, R: 'rest', L: 'monitor', curl: 0.4, shake: 0, screen: 'engine', sval: 0, port: 'space', plasma: 0, feed: 0, feedK: 1, comm: 0, holo: 0, holoHL: 0, pipLight: 1, pipHere: true, pipNote: false, redPulse: 0, visorEnv: 0, envRot: 0, hover: 0.05 }, o);
+function cabinPose(t, p) {
+  useScene(scene, cam); seed = 1234 + Math.floor(t * 24); astro.rotation.y = p.turn; astro.updateMatrixWorld(true); back.visible = true; seat.visible = true; housing.visible = true;
+  screenMode = p.screen; screenVal = p.sval; drawScreens2(t);
+  const blinkR = (Math.floor(t * 1.25) % 2 === 0) ? 1 : 0.15;
+  redBtn.material.emissiveIntensity = 0.3 + 1.3 * blinkR + 2.5 * p.redPulse; redL.intensity = 0.08 + 0.45 * blinkR + 1.5 * p.redPulse;
+  tubeL.intensity = 0.12; tube.material.color.setScalar(0.65);
+  const br = Math.sin(t * 2 * Math.PI / 4.2); torso.scale.y = 1 + 0.012 * br; head.position.y = 0.52 + 0.004 * br;
+  head.rotation.set(p.pitch, p.yaw, p.roll);
+  const bl = (c) => Math.max(0, 1 - Math.abs(t - c) / 0.09); let bk = 0; p.blink.forEach((c) => bk = Math.max(bk, bl(c)));
+  eyes.forEach((e) => { e.scale.y = Math.max(0.06, (1 - bk) * (1 - 0.4 * p.droop) * (1 + 0.35 * p.wide)); e.scale.x = 1 + 0.15 * p.wide; });
+  // hands
+  const btn = wp(redBtn, 0, 0, 0);
+  const tgtR = { rest: wp(con, 0.3, 0.97, -0.16), button: btn.clone().add(v3(0, 0.05 + p.hover, 0)), stick: wp(stickKnob, 0, 0.02, 0), pip: wp(pipCab, 0, 0.12, 0).add(v3(0, 0.0, 0)), comm: wp(commBtn, 0, 0.05 + p.hover, 0), note: wp(cradle, -0.04, 0.09, 0), lap: wp(astro, 0.15, 0.05, 0.3) }[p.R];
+  const tgtL = { monitor: wp(con, -0.3, 0.97, -0.06), rest: wp(con, -0.25, 0.96, -0.2), comm: wp(commBtn, 0, 0.06 + p.hover, 0), lap: wp(astro, -0.15, 0.05, 0.3) }[p.L];
+  const sh = p.shake * 0.006; const shv = v3((rnd() - .5) * sh, (rnd() - .5) * sh, (rnd() - .5) * sh);
+  ik(armR, tgtR.clone().add(shv), v3(0.7, -0.6, -0.3)); ik(armL, tgtL.clone().add(shv), v3(-0.7, -0.6, -0.3));
+  // palm-down right glove with index extended (from the look test)
+  const hd0 = wp(head, 0, 0.27, 0); const f = tgtR.clone().sub(hd0).setY(0).normalize(); f.y = -0.35; f.normalize();
+  const Z = v3(0, 1, 0); Z.sub(f.clone().multiplyScalar(Z.dot(f))).normalize(); const Y = f.clone().negate(); const X = new THREE.Vector3().crossVectors(Y, Z);
+  const want = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(X, Y, Z)); armR.el.updateMatrixWorld(true); const pq = new THREE.Quaternion(); armR.el.getWorldQuaternion(pq); armR.wr.quaternion.copy(pq.invert().multiply(want));
+  armR.extras.forEach((m) => m.visible = true);
+  armR.fingers.forEach(([a, b], i) => { const c = i === 0 ? (p.R === 'stick' ? 0.9 : 0.12 + 0.3 * p.curl) : 0.6 + 0.5 * p.curl; a.rotation.set(c + 0.03 * Math.sin(t * 5 + i) + 0.04 * p.shake * Math.sin(t * 40 + i), 0, 0); b.rotation.set(i === 0 ? 0.1 + 0.3 * p.curl : 0.8, 0, 0); });
+  armR.th.rotation.set(0.5, 0, 0.5); armL.wr.rotation.set(0.6, Math.PI, -0.2); armL.fingers.forEach(([a, b], i) => { a.rotation.x = 0.5 + 0.05 * i; b.rotation.x = 0.4; });
+  // props
+  pipCab.visible = p.pipHere; setPipLight(pipCab, p.pipLight * (0.75 + 0.25 * Math.sin(t * 3))); pipNote.visible = p.pipNote;
+  commBtn.material.emissiveIntensity = 0.05 + 3 * p.comm; commL.intensity = 1.6 * p.comm;
+  holo.visible = p.holo > 0; if (holo.visible) drawHolo(p.holo, p.holoHL); holoL.intensity = 0.6 * p.holo;
+  // porthole
+  planet.visible = p.port === 'space'; atm.visible = planet.visible; portBack.visible = p.port === 'clouds';
+  if (portBack.visible) { portBack.material.map.offset.set(t * 0.35, t * 0.05); portBack.material.color.setRGB(1.25, 1.22, 1.18); }
+  portGlow.material.opacity = 0.9 * p.plasma; portL.intensity = 4 * p.plasma; sun.intensity = 7.0 * (p.port === 'clouds' ? 0.55 : 1);
+  if (planet.material.uniforms) planet.material.uniforms.time.value = t;
+  // visor
+  visor.material.envMap = p.visorEnv > 0 ? jupEnv : null; visor.material.envMapIntensity = p.visorEnv > 0 ? 0.9 * p.visorEnv : 2.2; visor.material.envMapRotation.set(0.25, p.envRot, 0); visor.material.needsUpdate = true;
+  visorFeed.material.opacity = 0.6 * p.feed * p.feedK;
+  // dust
+  for (let i = 0; i < dustN; i++) { const s = dseed[i]; const u = (s[0] + t * 0.004 * (0.5 + s[3])) % 1; const along = u * 3.0, ang = s[1] * 6.283, rr = (0.25 + 0.5 * along / 3.0) * Math.sqrt(s[2]);
+    const base = new THREE.Vector3(-0.38, 1.5, -1.58).addScaledVector(dir, along); dp[i * 3] = base.x + rr * Math.cos(ang) + 0.05 * Math.sin(t * 0.3 + i) + (rnd() - .5) * 0.02 * p.shake; dp[i * 3 + 1] = base.y + rr * Math.sin(ang) + 0.04 * Math.sin(t * 0.2 + i * 1.7); dp[i * 3 + 2] = base.z + 0.3 * (s[3] - 0.5); }
+  dg.attributes.position.needsUpdate = true;
+  bloom.strength = 0.32; bloom.threshold = 0.95; bloom.radius = 0.22;
+  return shv;
+}
+function camSet(pos, look, fov, ap, focusPt, shake) { const s = shake || 0; cam.fov = fov; cam.position.copy(pos).add(v3((rnd() - .5) * s, (rnd() - .5) * s, (rnd() - .5) * s)); cam.lookAt(look); cam.updateProjectionMatrix(); bokeh.uniforms.aperture.value = ap; return { focus: cam.position.distanceTo(focusPt) }; }
+const HEADC = () => wp(head, 0, 0.27, 0);
+function renderFeed(name, u, T, t) { const save = [RP.scene, RP.camera]; SHOTS[name](u, T, t); renderer.setRenderTarget(feedRT); renderer.render(cl, ccam); renderer.setRenderTarget(null); }
+// --- the shots ---
+SHOTS.c_coldopen = (u, T, t) => { cabinPose(t, P_({ yaw: 0.02, pitch: 0.02, blink: [t - u * T + T * 0.7], visorEnv: 1, envRot: 0.6 + 0.09 * t, R: 'rest', L: 'rest' })); const h = HEADC(); return camSet(h.clone().add(v3(0.08 - 0.03 * u, 0.03, 1.15 - 0.2 * u)), h.clone().add(v3(0.0, -0.02, 0.0)), 30, 0.004, h.clone().add(v3(0, 0, 0.34))); };
+SHOTS.c_button_card = (u, T, t) => { cabinPose(t, P_({ R: 'button', hover: 0.05 - 0.01 * u, curl: 0.2, pitch: 0.2, yaw: 0.15, blink: [] })); const btn = wp(redBtn, 0, 0, 0); const hd = HEADC(); const v = hd.clone().sub(btn).setY(0).normalize(); const side = v3(v.z, 0, -v.x);
+  const pos = btn.clone().addScaledVector(v, 0.42).addScaledVector(side, 0.72 - 0.05 * u).add(v3(0, 0.36, 0)); const cardW = wp(card, 0, 0, 0);
+  const r = camSet(pos, btn.clone().lerp(cardW, 0.35 * seg(u, 0.3, 0.8)).add(v3(0, 0.03, 0)), 28, 0.02, btn); r.focus = pos.distanceTo(btn.clone().lerp(cardW, seg(u, 0.35, 0.75))); return r; };
+SHOTS.c_front = (u, T, t, o) => { cabinPose(t, P_(Object.assign({ yaw: 0.02, pitch: -0.05, R: 'rest', L: 'monitor' }, o || {}))); const h = HEADC(); const sk = (o && o.shake) ? 0.006 * o.shake : 0; return camSet(v3(0.15 + 0.02 * Math.sin(u * 2), 1.22, 1.28 - 0.1 * u), v3(-0.1, 1.45, 0), 32, 0.009, h, sk); };
+SHOTS.c_today = (u, T, t) => SHOTS.c_front(u, T, t, { pitch: 0.12 - 0.18 * seg(u, 0.1, 0.6), yaw: 0.0, blink: [t - u * T + 0.3], wide: 0.15 * seg(u, 0.3, 0.7) });
+SHOTS.c_wide_pip = (u, T, t) => { cabinPose(t, P_({ yaw: 0.25 - 0.15 * seg(u, 0.4, 0.8), pitch: 0.15, blink: [t - u * T + T * 0.6], screen: 'engine', R: 'rest', L: 'monitor' })); return camSet(v3(-1.55 + 0.15 * u, 1.85, 2.15 - 0.2 * u), v3(0.12, 1.02, 0.35), 40, 0.004, wp(pipCab, 0, 0, 0)); };
+SHOTS.c_holo = (u, T, t, hl) => { cabinPose(t, P_({ yaw: 0.0, pitch: -0.12, holo: Math.min(1, 0.2 + u * 1.6), holoHL: hl || 0, R: 'rest', L: 'rest', screen: 'engine' })); const h = HEADC(); return camSet(v3(-0.95 + 0.08 * u, 1.62, 0.05 + 0.04 * u), wp(holo, 0.05, -0.08, 0), 36, 0.006, wp(holo, 0, 0, 0)); };
+SHOTS.c_holo2 = (u, T, t) => SHOTS.c_holo(1, T, t, u < 0.5 ? 1 : 2);
+SHOTS.c_pip_touch = (u, T, t) => { const s0 = t - u * T; cabinPose(t, P_({ R: u > 0.35 ? 'pip' : 'rest', yaw: 0.25 + 0.1 * seg(u, 0.1, 0.4), pitch: 0.2, roll: 0.12 * seg(u, 0.5, 0.8), blink: [s0 + T * 0.75], pipLight: 1 + 0.6 * (Math.floor(t * 4) % 2) * (u < 0.3 ? 1 : 0), curl: 0.1 }));
+  return camSet(v3(1.15, 1.5, 0.35), v3(0.15, 1.15, 0.45), 34, 0.007, wp(pipCab, 0, 0, 0)); };
+SHOTS.c_dose = (u, T, t) => { cabinPose(t, P_({ screen: 'dose', sval: 0.31 + 1.8 * u * u, yaw: 0.25 - 0.45 * seg(u, 0.5, 0.8), pitch: 0.1, R: 'rest', L: 'rest' })); const scrW = wp(housing2, 0, 0, -0.03);
+  return camSet(scrW.clone().add(v3(0.35, 0.18, -0.42)), scrW.clone().lerp(HEADC(), 0.25 * seg(u, 0.5, 0.9)), 30, 0.012, scrW); };
+SHOTS.c_gforce = (u, T, t) => { const s = 0.4 + 1.2 * u; cabinPose(t, P_({ screen: 'g', sval: 6 + 2.2 * u, pitch: 0.18 + 0.06 * u, yaw: 0.02, port: 'space', plasma: 1, shake: 1 + 2 * u, R: 'lap', L: 'lap', droop: 0.5 }));
+  const lift = 0.06 * Math.max(0, Math.sin(u * Math.PI * 2.2)) ; armR.sh.rotation.x -= lift; const h = HEADC(); return camSet(v3(0.15, 1.22, 1.28), v3(-0.1, 1.42, 0), 32, 0.009, h, 0.008 * s); };
+SHOTS.c_window = (u, T, t) => { cabinPose(t, P_({ screen: 'corridor', port: 'clouds', yaw: -0.35, pitch: 0.0, R: 'stick', L: 'rest', blink: [] })); return camSet(v3(1.25, 1.62, 0.95 - 0.1 * u), v3(-0.38, 1.45, -1.4), 36, 0.005, wp(head, 0, 0.27, 0)); };
+SHOTS.c_eyes = (u, T, t) => { cabinPose(t, P_({ screen: 'corridor', port: 'clouds', wide: seg(u, 0.05, 0.2), yaw: 0.02 + 0.35 * seg(u, 0.35, 0.55) - 0.2 * seg(u, 0.75, 0.95), pitch: -0.05 + 0.2 * seg(u, 0.75, 0.95), R: 'stick', L: 'rest', pipLight: 1 }));
+  const h = HEADC(); return camSet(v3(0.15, 1.22, 1.28 - 0.08 * u), v3(-0.1, 1.45, 0), 32, 0.009, h); };
+SHOTS.c_press = (u, T, t) => { cabinPose(t, P_({ R: 'button', hover: 0.05 - 0.03 * seg(u, 0.1, 0.45) + 0.012 * seg(u, 0.45, 0.6) - 0.045 * seg(u, 0.78, 0.86), curl: 0.2 + 0.3 * seg(u, 0.45, 0.6) - 0.3 * seg(u, 0.7, 0.78), pitch: 0.2, yaw: 0.15, screen: 'corridor', port: 'clouds', pipLight: 1 + (u > 0.6 && u < 0.7 ? 1 : 0), redPulse: u > 0.86 ? 1 : 0 }));
+  const btn = wp(redBtn, 0, 0, 0); const hd = HEADC(); const v = hd.clone().sub(btn).setY(0).normalize(); const side = v3(v.z, 0, -v.x);
+  const pos = btn.clone().addScaledVector(v, 0.42).addScaledVector(side, 0.72 - 0.05 * u).add(v3(0, 0.36, 0)); return camSet(pos, btn.clone().add(v3(0, 0.04, 0)), 28, 0.02, btn); };
+SHOTS.c_feed = (u, T, t) => { renderFeed('cl_pipfall', 0.1 + 0.3 * u, T, t + 200); cabinPose(t, P_({ feed: seg(u, 0.1, 0.5), port: 'clouds', screen: 'corridor', yaw: 0.0, pitch: 0.0, R: 'stick', L: 'rest', pipHere: false })); const h = HEADC();
+  const d = lerp(1.7, 0.95, seg(u, 0.0, 1.0)); return camSet(h.clone().add(v3(0.03, -0.02, d)), h.clone(), 30, 0.003, h.clone().add(v3(0, 0, 0.34))); };
+SHOTS.c_comeon = (u, T, t) => SHOTS.c_front(u, T, t, { screen: 'corridor', port: 'clouds', shake: 1.4, R: 'stick', L: 'rest', yaw: 0.05, pitch: 0.16, droop: 0.45, pipHere: false, redPulse: 0.5 + 0.5 * Math.sin(t * 6) });
+SHOTS.c_pipq = (u, T, t) => { renderFeed('cl_last', 0.9, T, t + 300); const k = u < 0.25 ? 1 : (u < 0.5 ? (Math.floor(u * 40) % 2) : 0); cabinPose(t, P_({ feed: 1, feedK: k, port: 'clouds', screen: 'corridor', droop: 0.2 + 0.5 * seg(u, 0.4, 0.9), pitch: 0.05 + 0.12 * seg(u, 0.5, 1), roll: 0.08 * seg(u, 0.5, 1), R: 'stick', L: 'rest', pipHere: false, blink: [] }));
+  const h = HEADC(); return camSet(v3(0.12, 1.24, 1.12 - 0.12 * u), v3(-0.08, 1.45, 0), 30, 0.009, h); };
+SHOTS.c_empty = (u, T, t) => { cabinPose(t, P_({ screen: 'home', port: 'space', pipHere: false, yaw: 0.45, pitch: 0.28, R: 'rest', L: 'rest', droop: 0.35, blink: [t - u * T + T * 0.5] })); return camSet(v3(-1.45 + 0.1 * u, 1.75, 1.95 - 0.15 * u), v3(0.35, 1.0, 0.55), 36, 0.006, wp(cradle, 0, 0, 0)); };
+SHOTS.c_note = (u, T, t) => { cabinPose(t, P_({ screen: 'clock', sval: 0, port: 'space', pipHere: false, pipNote: u > 0.45, R: 'note', hover: 0.04 * (1 - seg(u, 0.25, 0.45)) + 0.05 * seg(u, 0.55, 0.8), yaw: 0.45, pitch: 0.3, L: 'rest' }));
+  const c = wp(cradle, 0, 0, 0); return camSet(c.clone().add(v3(-0.05, 0.5, -0.42 + 0.04 * u)), c.clone().add(v3(0, 0.02, 0)), 32, 0.014, c); };
+SHOTS.c_call = (u, T, t) => { const on = seg(u, 0.35, 0.5); cabinPose(t, P_({ screen: 'clock', sval: u > 0.15 ? 1 : 0, port: 'space', pipHere: false, pipNote: true, R: 'rest', L: 'comm', hover: 0.04 * (1 - seg(u, 0.2, 0.35)), comm: on, yaw: -0.15 + 0.1 * seg(u, 0.5, 0.9), pitch: 0.12 - 0.14 * seg(u, 0.5, 0.9), wide: 0.1 * on, blink: [t - u * T + T * 0.8] }));
+  const h = HEADC(); return camSet(v3(0.05 + 0.03 * u, 1.24, 1.25 - 0.15 * u), v3(-0.12, 1.4, 0), 32, 0.009, h); };

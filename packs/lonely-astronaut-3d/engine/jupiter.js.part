@@ -1,0 +1,123 @@
+
+const v3 = (x, y, z) => new THREE.Vector3(x, y, z);
+// =====================================================================
+// JUPITER: one-time baked equirect cloud map + cheap animated surface shader
+// =====================================================================
+const NOISE_GLSL = `
+float h31(vec3 p){ p=fract(p*0.3183099+vec3(0.71,0.113,0.419)); p*=17.0; return fract(p.x*p.y*p.z*(p.x+p.y+p.z)); }
+float vnoise(vec3 x){ vec3 i=floor(x), f=fract(x); f=f*f*(3.0-2.0*f);
+  return mix(mix(mix(h31(i),h31(i+vec3(1,0,0)),f.x),mix(h31(i+vec3(0,1,0)),h31(i+vec3(1,1,0)),f.x),f.y),
+             mix(mix(h31(i+vec3(0,0,1)),h31(i+vec3(1,0,1)),f.x),mix(h31(i+vec3(0,1,1)),h31(i+vec3(1,1,1)),f.x),f.y),f.z); }
+float fbm(vec3 p, int oct){ float a=0.5, s=0.0; for(int i=0;i<9;i++){ if(i>=oct) break; s+=a*vnoise(p); p=p*2.03+vec3(1.7,9.2,3.1); a*=0.5; } return s; }
+`;
+const JW = 8192, JH = 4096;
+const jupRT = new THREE.WebGLRenderTarget(JW, JH, { type: THREE.UnsignedByteType, colorSpace: THREE.SRGBColorSpace, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, wrapS: THREE.RepeatWrapping });
+jupRT.texture.wrapS = THREE.RepeatWrapping; jupRT.texture.anisotropy = 8;
+(function bakeJupiter() {
+  const mat = new THREE.ShaderMaterial({
+    uniforms: {}, depthTest: false, depthWrite: false,
+    vertexShader: 'varying vec2 vUv; void main(){ vUv=uv; gl_Position=vec4(position.xy,0.,1.); }',
+    fragmentShader: NOISE_GLSL + `
+    varying vec2 vUv;
+    // real band layout, latitude in degrees -> colour
+    vec3 bandCol(float L){
+      vec3 c=vec3(0.56,0.54,0.53);
+      c=mix(c, vec3(0.70,0.62,0.54), smoothstep(-62.,-56.,L));
+      c=mix(c, vec3(0.84,0.78,0.68), smoothstep(-50.,-46.,L));
+      c=mix(c, vec3(0.66,0.47,0.33), smoothstep(-41.,-38.,L));   // STB
+      c=mix(c, vec3(0.93,0.87,0.76), smoothstep(-31.,-28.,L));   // STrZ
+      c=mix(c, vec3(0.62,0.38,0.24), smoothstep(-20.,-17.,L));   // SEB
+      c=mix(c, vec3(0.74,0.50,0.33), smoothstep(-12.,-9.,L));
+      c=mix(c, vec3(0.90,0.80,0.64), smoothstep(-7.,-4.,L));     // EZ
+      c=mix(c, vec3(0.50,0.31,0.20), smoothstep(6.,9.,L));       // NEB
+      c=mix(c, vec3(0.93,0.88,0.78), smoothstep(17.,20.,L));     // NTrZ
+      c=mix(c, vec3(0.64,0.46,0.33), smoothstep(23.,26.,L));     // NTB
+      c=mix(c, vec3(0.86,0.80,0.70), smoothstep(30.,33.,L));
+      c=mix(c, vec3(0.70,0.58,0.48), smoothstep(38.,41.,L));
+      c=mix(c, vec3(0.80,0.74,0.66), smoothstep(46.,49.,L));
+      c=mix(c, vec3(0.56,0.55,0.56), smoothstep(56.,64.,L));
+      return c; }
+    float ellipse(vec2 d, vec2 r){ return length(d/r); }
+    void main(){
+      float lon=vUv.x*6.2831853, lat=(vUv.y-0.5)*3.14159265; float L=degrees(lat);
+      vec3 p=vec3(cos(lat)*cos(lon), sin(lat), cos(lat)*sin(lon));
+      // anisotropic turbulence: stretched along longitude like real jets
+      float q1=fbm(vec3(lon*2.2, L*0.35, 0.0),6);
+      float q2=fbm(vec3(lon*7.0+q1*6.0, L*1.1+q1*3.0, 3.0),6);
+      float q3=fbm(vec3(lon*22.0+q2*5.0, L*3.4+q2*4.0, 7.0),6);
+      float belt=1.0-smoothstep(0.0,3.0,abs(fract(L/6.5)-0.5)*6.5);
+      float sa=fbm(vec3(lon*30.0, L*4.0, 31.0),5)*12.0; float Lw=L+5.5*(q1-0.5)+4.0*(q2-0.5)+2.6*(q3-0.5)*(0.5+belt)+1.6*sin(sa)*(0.4+belt);
+      vec3 col=bandCol(Lw);
+      // chaotic texture inside the belts
+      float chaos=fbm(vec3(lon*40.0+q3*4.0, L*6.0, 11.0),7);
+      col*=0.7+0.6*mix(chaos,q3,0.5);
+      // longitude streaks
+      float st=fbm(vec3(lon*120.0, L*1.2+q2, 19.0),5); col*=0.9+0.2*st;
+      // equatorial festoons: blue-grey plumes trailing from the NEB edge
+      float fz=smoothstep(2.0,6.5,L)*smoothstep(9.0,6.5,L);
+      float fs=smoothstep(0.55,0.75,fbm(vec3(lon*9.0+L*0.35, L*0.9, 23.0),6));
+      col=mix(col, vec3(0.34,0.38,0.46), 0.75*fz*fs);
+      vec3 gr=vec3(dot(col,vec3(0.333))); col=gr+(col-gr)*1.15;
+      // white ovals ("string of pearls" near -40, a few elsewhere)
+      for(int i=0;i<16;i++){
+        float fi=float(i); float ol=fi*0.39+0.3; float oL=(i<8)?-40.5:((i<12)?-33.0:31.0);
+        vec2 d=vec2((lon-ol)*cos(lat)*57.3, L-oL+0.6*sin(fi*3.1));
+        float e=ellipse(d, vec2(2.6,1.7)*(0.7+0.4*fract(fi*0.37)));
+        col=mix(col, vec3(0.97,0.95,0.92), smoothstep(1.0,0.6,e));
+        col*=1.0-0.25*smoothstep(0.25,0.0,abs(e-1.12));
+      }
+      // Great Red Spot, -22 deg, with a swirl and pale collar
+      vec2 g=vec2((lon-3.6)*cos(lat)*57.3, L+22.0); vec2 ge=g/vec2(12.0,6.2); float gd=length(ge);
+      float ang=atan(ge.y,ge.x)+(1.0-smoothstep(0.0,1.2,gd))*4.0;
+      float gs=fbm(vec3(cos(ang)*gd*3.0, sin(ang)*gd*3.0, 5.0),6);
+      vec3 red=mix(vec3(0.66,0.24,0.14), vec3(0.86,0.50,0.32), gs*smoothstep(0.0,0.9,gd));
+      col=mix(col, red, smoothstep(1.02,0.8,gd));
+      col=mix(col, vec3(0.95,0.90,0.82), 0.65*smoothstep(0.28,0.0,abs(gd-1.15)));
+      gl_FragColor=vec4(clamp(col,0.0,1.0),1.0);
+    }` });
+  const q = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), mat);
+  const sc = new THREE.Scene(); sc.add(q); const oc = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+  renderer.setRenderTarget(jupRT); renderer.render(sc, oc); renderer.setRenderTarget(null);
+})();
+const jupTex = jupRT.texture;
+// fine detail tile (cloud streaks) for close-up views
+const detailTex = canvasTex(1024, 1024, (g, w, h) => {
+  g.fillStyle = '#808080'; g.fillRect(0, 0, w, h);
+  for (let i = 0; i < 9000; i++) { const y = rnd() * h, x = rnd() * w, l = 20 + rnd() * 160; g.strokeStyle = `rgba(${rnd() > .5 ? 255 : 0},${rnd() > .5 ? 255 : 0},${rnd() > .5 ? 255 : 0},${0.03 + 0.05 * rnd()})`; g.lineWidth = 1 + rnd() * 4; g.beginPath(); g.moveTo(x, y); g.bezierCurveTo(x + l * .3, y + (rnd() - .5) * 10, x + l * .6, y + (rnd() - .5) * 10, x + l, y + (rnd() - .5) * 6); g.stroke(); }
+  for (let i = 0; i < 400; i++) { const x = rnd() * w, y = rnd() * h, r = 3 + rnd() * 16; g.fillStyle = `rgba(255,255,255,${0.04 + .08 * rnd()})`; g.beginPath(); g.ellipse(x, y, r * 2, r, 0, 0, 7); g.fill(); }
+}, false, [1, 1]);
+
+function makeJupiterMaterial() {
+  return new THREE.ShaderMaterial({
+    uniforms: { map: { value: jupTex }, detail: { value: detailTex }, time: { value: 0 }, sunDir: { value: new THREE.Vector3(1, 0.2, 0.3).normalize() }, detailAmt: { value: 0.0 }, detailScale: { value: 40 }, exposure: { value: 0.72 } },
+    vertexShader: `varying vec3 vN; varying vec3 vP; varying vec3 vW;
+      void main(){ vP=normalize(position); vN=normalize(mat3(modelMatrix)*normal); vec4 w=modelMatrix*vec4(position,1.); vW=w.xyz; gl_Position=projectionMatrix*viewMatrix*w; }`,
+    fragmentShader: `uniform sampler2D map, detail; uniform float time, detailAmt, detailScale, exposure; uniform vec3 sunDir; varying vec3 vN; varying vec3 vP; varying vec3 vW;
+      void main(){
+        float lat=asin(clamp(vP.y,-1.,1.)); float lon=atan(vP.z,vP.x);
+        // differential rotation: alternating jets drift bands east/west
+        float drift=time*(0.00025*sin(lat*15.0)+0.0001*sin(lat*37.0));
+        vec2 uv=vec2(fract(lon/6.2831853+drift), lat/3.14159265+0.5);
+        vec3 c=pow(texture2D(map,uv).rgb, vec3(2.2));
+        vec2 duv=vec2(uv.x*detailScale*2.0+time*0.01*sin(lat*15.0), uv.y*detailScale);
+        float d=texture2D(detail,duv).r-0.5; float d2=texture2D(detail,duv*3.7+0.3).r-0.5;
+        c*=1.0+detailAmt*(d*0.9+d2*0.5);
+        vec3 N=normalize(vN); vec3 V=normalize(cameraPosition-vW);
+        float ndl=dot(N,sunDir);
+        float lit=smoothstep(-0.08,0.35,ndl)*(0.35+0.65*max(ndl,0.0));
+        float limb=pow(max(dot(N,V),0.0),0.25);
+        vec3 col=c*lit*limb*exposure;
+        float fr=pow(1.0-max(dot(N,V),0.0),3.0);
+        col+=vec3(0.55,0.65,0.85)*fr*0.35*smoothstep(-0.2,0.4,ndl);
+        col+=vec3(0.02,0.025,0.03)*c; // faint earthshine-like fill on night side
+        gl_FragColor=vec4(col,1.0);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+      }` });
+}
+// cabin porthole planet uses the real map now
+planet.material = makeJupiterMaterial(); planet.material.uniforms.sunDir.value.set(0.6, 0.35, 0.7).normalize();
+const atmGlowMat = (col, k) => new THREE.ShaderMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.BackSide,
+  uniforms: { sunDir: { value: new THREE.Vector3(1, 0.2, 0.3).normalize() }, col: { value: new THREE.Color(col) }, k: { value: k } },
+  vertexShader: 'varying vec3 vN; varying vec3 vW; void main(){ vN=normalize(mat3(modelMatrix)*normal); vec4 w=modelMatrix*vec4(position,1.); vW=w.xyz; gl_Position=projectionMatrix*viewMatrix*w; }',
+  fragmentShader: 'uniform vec3 sunDir,col; uniform float k; varying vec3 vN; varying vec3 vW; void main(){ vec3 V=normalize(cameraPosition-vW); float f=pow(1.0-abs(dot(normalize(vN),V)),2.5); float l=smoothstep(-0.3,0.5,dot(-normalize(vN),sunDir)); gl_FragColor=vec4(col*f*l*k,1.0); }' });
