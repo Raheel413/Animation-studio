@@ -1,0 +1,35 @@
+// =====================================================================
+// SECTION SCENE: Jupiter cut open, layers labelled
+// =====================================================================
+const sec = new THREE.Scene(); sec.background = new THREE.Color(0x000000);
+const secCam = new THREE.PerspectiveCamera(32, W / H, 0.01, 200);
+const clipA = new THREE.Plane(v3(-1, 0, 0), 0), clipB = new THREE.Plane(v3(0, 0, -1), 0);
+const secJup = new THREE.Mesh(new THREE.SphereGeometry(1, 192, 128), new THREE.MeshStandardMaterial({ map: jupTex, roughness: 1, clippingPlanes: [clipA, clipB], clipIntersection: true, side: THREE.DoubleSide }));
+sec.add(secJup);
+sec.add(new THREE.DirectionalLight(0xfff2e2, 2.4).translateX(3).translateY(1.5).translateZ(4)); sec.add(new THREE.AmbientLight(0x404050, 0.4));
+// layers (radius fraction, colours inner->outer); thicknesses exaggerated near the top so they read
+const LAYERS = [
+  [1.0, 0.985, 0xd9c6a8, 0xb89270], // clouds
+  [0.985, 0.90, 0xa8754a, 0x6a3c22],  // thickening hydrogen gas
+  [0.90, 0.80, 0x7a3a1c, 0x5a2410],   // supercritical, turning liquid
+  [0.80, 0.25, 0x3a3470, 0x5a6ad0],   // liquid metallic hydrogen
+  [0.25, 0.0, 0x8a6a5a, 0xd09070]     // core
+];
+function capTex(c1, c2, r0, r1) { return canvasTex(512, 512, (g, w, h) => { const gr = g.createRadialGradient(256, 256, r1 * 256, 256, 256, r0 * 256); gr.addColorStop(0, '#' + new THREE.Color(c2).getHexString()); gr.addColorStop(1, '#' + new THREE.Color(c1).getHexString()); g.fillStyle = gr; g.fillRect(0, 0, w, h); g.fillStyle = 'rgba(0,0,0,0.12)'; noiseFill(g, w, h, 3000, 0.25, 3); }); }
+LAYERS.forEach(([r0, r1, c1, c2]) => { const tex = capTex(c1, c2, r0, r1);
+  for (const which of [0, 1]) { const g = new THREE.RingGeometry(Math.max(r1, 0.0001), r0, 128, 1, -Math.PI / 2, Math.PI);
+    // planar UVs from position so the radial gradient maps by radius
+    const p = g.attributes.position, uv = g.attributes.uv; for (let i = 0; i < p.count; i++) uv.setXY(i, p.getX(i) * 0.5 + 0.5, p.getY(i) * 0.5 + 0.5);
+    const m = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ map: tex, roughness: 0.9, side: THREE.DoubleSide, emissive: r0 <= 0.8 && r1 >= 0.25 ? 0x101840 : 0x000000 }));
+    if (which === 0) { m.position.z = 0.0005; } else { m.rotation.y = -Math.PI / 2; m.position.x = 0.0005; }
+    sec.add(m); } });
+function labelSprite(text, sub, col) { const c = document.createElement('canvas'); c.width = 1024; c.height = 200; const g = c.getContext('2d'); g.font = '600 64px Inter, sans-serif'; g.fillStyle = col; g.fillText(text, 10, 80); if (sub) { g.font = '44px Inter, sans-serif'; g.fillStyle = 'rgba(220,225,235,0.85)'; g.fillText(sub, 10, 150); }
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, transparent: true, depthTest: false })); s.scale.set(0.5, 0.098, 1); s.center.set(0, 0.5); s.renderOrder = 9; sec.add(s); return s; }
+const LBL = [
+  [labelSprite('Cloud tops', 'ammonia, then rotten-egg brown, then water', '#f2e6d0'), v3(0.02, 0.995, 0.0), v3(0.55, 1.12, 0)],
+  [labelSprite('Galileo goes quiet', '22 bar · 152 °C · ~150 km down', '#ff8a7a'), v3(0.02, 0.975, 0.0), v3(0.55, 0.92, 0)],
+  [labelSprite('Air turns to liquid', '~1,000 km down · no surface, no shore', '#ffb070'), v3(0.02, 0.86, 0.0), v3(0.55, 0.72, 0)],
+  [labelSprite('Liquid metallic hydrogen', 'pressed so hard it conducts like metal', '#9ab0ff'), v3(0.02, 0.5, 0.0), v3(0.55, 0.45, 0)],
+];
+const leaderG = new THREE.BufferGeometry(); const leaderL = new THREE.LineSegments(leaderG, new THREE.LineBasicMaterial({ color: 0xcfd6e0, transparent: true, opacity: 0.6, depthTest: false })); leaderL.renderOrder = 8; sec.add(leaderL);
+const secPip = new THREE.Sprite(new THREE.SpriteMaterial({ map: dotT, color: 0xffa040, transparent: true, depthTest: false, blending: THREE.AdditiveBlending })); secPip.scale.setScalar(0.05); secPip.renderOrder = 10; sec.add(secPip);

@@ -1,0 +1,11 @@
+// ---------- NEW SHOTS (5-minute cut) ----------
+SHOTS.c_routine = (u, T, t) => { cabinPose(t, P_({ yaw: -0.25 + 0.4 * seg(u, 0.2, 0.6), pitch: 0.12, blink: [t - u * T + T * 0.3, t - u * T + T * 0.8], screen: 'engine', R: 'rest', L: 'monitor' }));
+  return camSet(v3(1.6 - 0.3 * u, 1.95, 1.9 - 0.1 * u), v3(0.0, 1.05, 0.2), 38, 0.004, HEADC()); };
+SHOTS.c_pipclose = (u, T, t) => { const s0 = t - u * T; const bl = [0.25, 0.55, 0.8].some((c) => Math.abs(u - c) < 0.03) ? 1.8 : 1; cabinPose(t, P_({ R: 'rest', yaw: 0.35, pitch: 0.25, pipLight: bl, blink: [] }));
+  const p = wp(pipCab, 0, 0.04, 0); return camSet(p.clone().add(v3(0.16 - 0.04 * u, 0.09, -0.34)), p.clone().add(v3(0, 0.01, 0)), 30, 0.02, p); };
+SHOTS.sp_spin = (u, T, t) => { spaceCommon(t, 0.0); scam.fov = 30; scam.up.set(0, 1, 0); const d = lerp(4600, 4000, u); const a = Math.atan2(SUN_DIR.z, SUN_DIR.x) + 0.25; scam.position.set(Math.cos(a) * d, 300, Math.sin(a) * d); scam.lookAt(0, 0, 0); scam.updateProjectionMatrix(); jup.rotation.y = -0.6 * u; bokeh.uniforms.aperture.value = 0; return { focus: d }; };
+SHOTS.c_window2 = (u, T, t) => { cabinPose(t, P_({ screen: 'corridor', port: 'clouds', yaw: -0.5, pitch: 0.05, roll: 0.05 * Math.sin(t * 3), R: 'stick', L: 'rest', shake: 0.8 }));
+  return camSet(v3(0.55, 1.75, 0.6 - 0.1 * u), v3(-0.38, 1.5, -1.6), 40, 0.004, v3(-0.38, 1.5, -1.6), 0.005); };
+SHOTS.cl_chute = (u, T, t) => { cloudCommon(); const d = lerp(56, 62, u); povCam(d, t, 1.05 + pipSway(t), 2.2 + 0.1 * u); setCloudUniforms(d, v3(0, -999, 0), 0, 0, 1.15, 0); updateIce(t, 0.1, 3.0);
+  cl.add(chute); chute.visible = true; chute.scale.setScalar(1.6); chute.quaternion.identity(); chute.position.copy(ccam.position).add(v3(0, 7, 0)); chute.rotation.y = t * 0.2; return {}; };
+SHOTS.cl_quiet = (u, T, t) => { cloudCommon(); const d = lerp(170, 178, u); povCam(d, t, -0.6, 3.2 + 0.05 * u); setCloudUniforms(d, v3(0, -999, 0), 0, 1.3, 1.0, 0); beamMat.uniforms.I.value = 0.9; updateIce(t, 0.35, 0.8); ice.material.color.setHex(0xffc890); return {}; };

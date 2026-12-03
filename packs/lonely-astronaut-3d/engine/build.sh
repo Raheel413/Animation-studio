@@ -1,0 +1,1 @@
+cd $(dirname "$0") && cat base.js.part jupiter.js.part space.js.part clouds.js.part $(ls cabin.js.part section.js.part 2>/dev/null) shots.js.part $(ls shots_*.js.part 2>/dev/null) tail.js.part > index.html

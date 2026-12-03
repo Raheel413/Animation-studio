@@ -1,0 +1,122 @@
+
+// =====================================================================
+// CLOUD SCENE: inside Jupiter's weather layers (Pip's point of view)
+// depth units: 0 = cloud tops, positive = deeper.  y = -depth
+// =====================================================================
+const cl = new THREE.Scene(); cl.background = new THREE.Color(0x000000);
+const ccam = new THREE.PerspectiveCamera(62, W / H, 0.1, 3000);
+// billowy cumulus sprite: alpha = shape, red = self-shadow (lit top, dark base)
+const puffTex = (() => { const N = 256; const c = document.createElement('canvas'); c.width = c.height = N; const g = c.getContext('2d'); const id = g.createImageData(N, N);
+  const hs = (x, y) => { const s = Math.sin(x * 127.1 + y * 311.7) * 43758.5453; return s - Math.floor(s); };
+  const vn = (x, y) => { const xi = Math.floor(x), yi = Math.floor(y), xf = x - xi, yf = y - yi; const u = xf * xf * (3 - 2 * xf), v = yf * yf * (3 - 2 * yf);
+    return (hs(xi, yi) * (1 - u) + hs(xi + 1, yi) * u) * (1 - v) + (hs(xi, yi + 1) * (1 - u) + hs(xi + 1, yi + 1) * u) * v; };
+  const fb = (x, y) => { let a = 0.5, s = 0; for (let o = 0; o < 6; o++) { s += a * vn(x, y); x = x * 2.03 + 5.1; y = y * 2.03 + 1.7; a *= 0.5; } return s; };
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) { const nx = x / N - 0.5, ny = y / N - 0.55; const r = Math.hypot(nx * 1.0, ny * 1.35);
+    const n = fb(x / 40, y / 40); const dens = Math.max(0, (0.42 - r) * 3.2 + (n - 0.5) * 1.6);
+    const a = Math.min(1, Math.pow(Math.max(0, dens), 1.3)); const sh = Math.min(1, Math.max(0, 0.55 - ny * 1.6 + (fb(x / 22 + 9, y / 22) - 0.5) * 0.9));
+    const i = (y * N + x) * 4; id.data[i] = sh * 255; id.data[i + 1] = sh * 255; id.data[i + 2] = sh * 255; id.data[i + 3] = a * 255; }
+  g.putImageData(id, 0, 0); const t = new THREE.CanvasTexture(c); return t; })();
+const PUFFS = 950;
+const puffGeo = new THREE.InstancedBufferGeometry(); puffGeo.copy(new THREE.PlaneGeometry(1, 1));
+{ const off = new Float32Array(PUFFS * 4), rot = new Float32Array(PUFFS);
+  for (let i = 0; i < PUFFS; i++) { const depth = rnd() * 320 - 20; const R = 40 + 520 * rnd();
+    off[i * 4] = (rnd() - .5) * 2 * R; off[i * 4 + 1] = -depth; off[i * 4 + 2] = (rnd() - .5) * 2 * R; off[i * 4 + 3] = 35 + 110 * rnd(); rot[i] = rnd() * 6.283; }
+  puffGeo.setAttribute('off', new THREE.InstancedBufferAttribute(off, 4)); puffGeo.setAttribute('rot', new THREE.InstancedBufferAttribute(rot, 1)); puffGeo.instanceCount = PUFFS; }
+const CLOUD_GLSL = `
+uniform float camDepth; uniform float cutD; uniform vec3 flashPos; uniform float flashI; uniform float lampI; uniform float sunI;
+vec3 layerCol(float d){
+  vec3 c=vec3(0.96,0.95,0.93);                                   // ammonia ice, white
+  c=mix(c, vec3(0.78,0.58,0.40), smoothstep(35.,55.,d));          // ammonium hydrosulfide, tawny
+  c=mix(c, vec3(0.55,0.40,0.30), smoothstep(80.,105.,d));         // water clouds, darker
+  c=mix(c, vec3(0.32,0.20,0.12), smoothstep(140.,190.,d));        // deep haze
+  return c; }
+float skyLight(float d){ return sunI*exp(-max(d,0.)*0.022); }
+vec3 fogCol(float d){ return layerCol(d)*skyLight(d)*vec3(0.82,0.83,0.88) + vec3(0.015,0.01,0.006); }
+`;
+const puffMat = new THREE.ShaderMaterial({ transparent: true, depthWrite: false,
+  uniforms: { map: { value: puffTex }, cutD: { value: -999 }, camDepth: { value: 0 }, flashPos: { value: new THREE.Vector3() }, flashI: { value: 0 }, lampI: { value: 0 }, sunI: { value: 1 } },
+  vertexShader: `attribute vec4 off; attribute float rot; varying vec2 vUv; varying float vD; varying vec3 vW; varying float vDist;
+    void main(){ vUv=uv; vec3 c=off.xyz; vD=-c.y;
+      vec3 camR=vec3(viewMatrix[0][0],viewMatrix[1][0],viewMatrix[2][0]); vec3 camU=vec3(viewMatrix[0][1],viewMatrix[1][1],viewMatrix[2][1]);
+      float s=sin(rot), co=cos(rot); vec2 p=vec2(co*position.x-s*position.y, s*position.x+co*position.y)*off.w;
+      vec3 w=c+camR*p.x*1.6+camU*p.y; vW=w; vDist=length(w-cameraPosition);
+      gl_Position=projectionMatrix*viewMatrix*vec4(w,1.); }`,
+  fragmentShader: CLOUD_GLSL + `uniform sampler2D map; varying vec2 vUv; varying float vD; varying vec3 vW; varying float vDist;
+    void main(){ vec4 t=texture2D(map,vUv); if(t.a<0.01 || vD<cutD) discard;
+      float d=vD; vec3 base=layerCol(d);
+      float sh=t.r;                                    // self-shadow baked in the sprite
+      float dl=mix(d,camDepth,0.9); vec3 col=base*skyLight(dl)*(0.72+0.5*sh); col=mix(col*vec3(0.86,0.9,1.0), col, sh);
+      vec3 fd=vW-flashPos; float fl=flashI*exp(-dot(fd,fd)/(2.0*230.0*230.0)); col+=base*vec3(0.95,0.95,1.1)*fl*(1.4-0.8*sh);
+      vec3 V=normalize(vW-cameraPosition); vec3 F=normalize(vec3(viewMatrix[0][2],viewMatrix[1][2],viewMatrix[2][2]))*-1.0;
+      float cone=smoothstep(0.75,0.97,dot(V,F)); col+=vec3(1.0,0.66,0.32)*lampI*cone*exp(-vDist*0.011);
+      float fog=1.0-exp(-vDist*0.0032); col=mix(col, fogCol(camDepth), fog);
+      float a=t.a*smoothstep(4.0,30.0,vDist)*0.9;
+      gl_FragColor=vec4(col,a);
+      #include <tonemapping_fragment>
+      #include <colorspace_fragment>
+    }` });
+const puffs = new THREE.Mesh(puffGeo, puffMat); puffs.frustumCulled = false; cl.add(puffs);
+// sky / fog dome that follows the camera
+const domeMat = new THREE.ShaderMaterial({ side: THREE.BackSide, depthWrite: false,
+  uniforms: { cutD: { value: -999 }, camDepth: { value: 0 }, flashPos: { value: new THREE.Vector3() }, flashI: { value: 0 }, lampI: { value: 0 }, sunI: { value: 1 }, space: { value: 0 } },
+  vertexShader: 'varying vec3 vDir; void main(){ vDir=normalize(position); gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }',
+  fragmentShader: CLOUD_GLSL + `uniform float space; varying vec3 vDir;
+    void main(){ float up=vDir.y; vec3 below=fogCol(camDepth+40.0)*0.7, above=fogCol(max(camDepth-40.0,0.0))*1.15;
+      vec3 col=mix(below, above, smoothstep(-0.6,0.6,up));
+      // above the cloud tops: black space with a thin bright limb haze
+      vec3 sp=mix(vec3(0.0), vec3(0.55,0.62,0.78)*0.6, exp(-abs(up+0.02)*14.0));
+      col=mix(col, sp, space*smoothstep(-0.05,0.08,up));
+      col+=fogCol(camDepth)*vec3(0.9,0.9,1.1)*flashI*0.12*smoothstep(0.4,-0.7,up);
+      gl_FragColor=vec4(col,1.);
+      #include <tonemapping_fragment>
+      #include <colorspace_fragment>
+    }` });
+const dome = new THREE.Mesh(new THREE.SphereGeometry(2500, 64, 32), domeMat); cl.add(dome);
+// cloud deck (for the views from above the tops): a big flat textured layer
+const deckTex = canvasTex(2048, 2048, (g, w, h) => {
+  g.fillStyle = '#d8d4cc'; g.fillRect(0, 0, w, h);
+  for (let i = 0; i < 2600; i++) { const x = rnd() * w, y = rnd() * h, r = 10 + Math.pow(rnd(), 2) * 120; const gr = g.createRadialGradient(x, y, 0, x, y, r); const b = 200 + rnd() * 55;
+    gr.addColorStop(0, `rgba(${b},${b - 4},${b - 12},0.5)`); gr.addColorStop(1, `rgba(${b},${b},${b},0)`); g.fillStyle = gr; g.beginPath(); g.ellipse(x, y, r * 2.2, r, 0, 0, 7); g.fill(); }
+  for (let i = 0; i < 900; i++) { const x = rnd() * w, y = rnd() * h, r = 6 + rnd() * 40; g.fillStyle = `rgba(120,110,100,${0.05 + 0.1 * rnd()})`; g.beginPath(); g.ellipse(x, y, r * 2.5, r * 0.6, 0, 0, 7); g.fill(); }
+}, true, [6, 6]);
+const deck = new THREE.Mesh(new THREE.PlaneGeometry(6000, 6000), new THREE.MeshStandardMaterial({ map: deckTex, roughness: 1, bumpMap: deckTex, bumpScale: 3 }));
+deck.rotation.x = -Math.PI / 2; deck.position.y = -6; cl.add(deck);
+const clSun = new THREE.DirectionalLight(0xfff2e0, 2.6); clSun.position.set(-300, 220, -200); cl.add(clSun, clSun.target);
+cl.add(new THREE.HemisphereLight(0x8090a8, 0x806048, 0.35));
+// ice crystals near the camera
+const ICE = 2500; const iceG = new THREE.BufferGeometry(); const iceP = new Float32Array(ICE * 3); const iceS = [];
+for (let i = 0; i < ICE; i++) iceS.push([rnd(), rnd(), rnd()]);
+iceG.setAttribute('position', new THREE.BufferAttribute(iceP, 3));
+const ice = new THREE.Points(iceG, new THREE.PointsMaterial({ map: dotT, size: 0.09, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, color: 0xe8f4ff })); ice.frustumCulled = false; cl.add(ice);
+// mushballs: slushy hail
+const hailMat = new THREE.MeshStandardMaterial({ color: 0xd9d6cc, roughness: 0.35, metalness: 0, transparent: true, opacity: 0.92, emissive: 0x111111 });
+const hail = []; for (let i = 0; i < 14; i++) { const gm = new THREE.IcosahedronGeometry(1, 3); const p = gm.attributes.position; for (let k = 0; k < p.count; k++) { const v = new THREE.Vector3().fromBufferAttribute(p, k); v.multiplyScalar(1 + 0.18 * Math.sin(v.x * 5 + i) * Math.cos(v.y * 4)); p.setXYZ(k, v.x, v.y, v.z); } gm.computeVertexNormals();
+  const m = new THREE.Mesh(gm, hailMat); m.userData = { a: rnd() * 6.28, r: 1.5 + rnd() * 6, off: rnd(), s: 0.12 + rnd() * 0.25 }; cl.add(m); hail.push(m); }
+const hailL = new THREE.PointLight(0xfff0e0, 0, 20); cl.add(hailL);
+// lens smear when a mushball hits Pip's camera
+const smearTex = canvasTex(512, 512, (g, w, h) => { g.clearRect(0, 0, w, h); const gr = g.createRadialGradient(256, 240, 10, 256, 240, 240); gr.addColorStop(0, 'rgba(230,226,218,0.55)'); gr.addColorStop(0.5, 'rgba(230,226,218,0.25)'); gr.addColorStop(1, 'rgba(230,226,218,0)'); g.fillStyle = gr; g.fillRect(0, 0, w, h); }, true);
+const smear = new THREE.Mesh(new THREE.PlaneGeometry(1.2, 1.2), new THREE.MeshBasicMaterial({ map: smearTex, transparent: true, opacity: 0, blending: THREE.NormalBlending, depthTest: false, depthWrite: false })); smear.position.set(0.15, -0.05, -0.6); smear.renderOrder = 10; ccam.add(smear); cl.add(ccam);
+// lightning bolt geometry (regenerated per strike)
+const boltMat = new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0, blending: THREE.AdditiveBlending });
+const bolt = new THREE.LineSegments(new THREE.BufferGeometry(), boltMat); cl.add(bolt);
+function makeBolt(from, len, sd) { let s = sd; const r = () => (s = (s * 16807) % 2147483647) / 2147483647; const pts = []; let p = from.clone();
+  for (let i = 0; i < 26; i++) { const q = p.clone().add(v3((r() - .5) * 14, -len / 26 * (0.6 + 0.8 * r()), (r() - .5) * 14)); pts.push(p.x, p.y, p.z, q.x, q.y, q.z);
+    if (r() < 0.25) { const b = q.clone().add(v3((r() - .5) * 30, -10 - 15 * r(), (r() - .5) * 30)); pts.push(q.x, q.y, q.z, b.x, b.y, b.z); } p = q; }
+  bolt.geometry.dispose(); bolt.geometry = new THREE.BufferGeometry(); bolt.geometry.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3)); }
+function setCloudUniforms(depth, flashP, flashI, lampI, sunI, spaceAmt) {
+  for (const m of [puffMat, domeMat]) { m.uniforms.camDepth.value = depth; m.uniforms.flashPos.value.copy(flashP); m.uniforms.flashI.value = flashI; m.uniforms.lampI.value = lampI; m.uniforms.sunI.value = sunI; }
+  domeMat.uniforms.space.value = spaceAmt; dome.position.copy(ccam.position);
+}
+function updateIce(t, amount, fallSpeed) {
+  for (let i = 0; i < ICE; i++) { const s = iceS[i]; const bx = 16, by = 12;
+    let y = ((s[1] * by + t * fallSpeed * (0.6 + 0.6 * s[2])) % by) - by / 2;
+    iceP[i * 3] = ccam.position.x + (s[0] - .5) * bx + 0.2 * Math.sin(t + i); iceP[i * 3 + 1] = ccam.position.y + y; iceP[i * 3 + 2] = ccam.position.z + (s[2] - .5) * bx; }
+  iceG.attributes.position.needsUpdate = true; ice.material.opacity = amount;
+}
+
+const flashGlow = new THREE.Sprite(new THREE.SpriteMaterial({ map: dotT0(), color: 0xd8dcff, transparent: true, depthWrite: false, depthTest: false, blending: THREE.AdditiveBlending, opacity: 0 })); flashGlow.scale.setScalar(420); flashGlow.renderOrder = 5; cl.add(flashGlow); bolt.renderOrder = 6;
+// Pip's lamp: a soft volumetric beam in the haze
+const beamMat = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, uniforms: { I: { value: 0 } },
+  vertexShader: 'varying vec2 vUv; void main(){ vUv=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }',
+  fragmentShader: 'uniform float I; varying vec2 vUv; void main(){ float a=pow(vUv.y,1.6)*smoothstep(0.0,0.3,vUv.y); gl_FragColor=vec4(vec3(1.0,0.62,0.28)*I*a*0.045,1.0); }' });
+const beam = new THREE.Mesh(new THREE.ConeGeometry(9, 40, 48, 1, true), beamMat); beam.rotation.x = Math.PI / 2; beam.position.set(0.0, -1.2, -20.5); ccam.add(beam);

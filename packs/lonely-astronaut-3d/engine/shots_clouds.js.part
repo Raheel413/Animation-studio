@@ -1,0 +1,28 @@
+// ---------- CLOUD SHOTS ----------
+function cloudCommon() { useScene(cl, ccam); puffMat.uniforms.cutD.value = -999; bloom.strength = 0.5; bloom.threshold = 0.88; bloom.radius = 0.4; bokeh.uniforms.aperture.value = 0.0; smear.material.opacity = 0; boltMat.opacity = 0; hail.forEach((h) => h.visible = false); hailL.intensity = 0; flashGlow.material.opacity = 0; beamMat.uniforms.I.value = 0; deck.visible = false; if (ship.parent !== space) space.add(ship); if (pipSpace.parent !== space) space.add(pipSpace); if (chute.parent !== space) space.add(chute); }
+function povCam(depth, t, pitch, yaw) { ccam.position.set(30 * Math.sin(t * 0.05), -depth, 30 * Math.cos(t * 0.04)); ccam.rotation.set(0, 0, 0); ccam.rotation.order = 'YXZ'; ccam.rotation.y = yaw; ccam.rotation.x = pitch; ccam.rotation.z = 0.04 * Math.sin(t * 0.7); ccam.fov = 64; ccam.updateProjectionMatrix(); }
+function pipSway(t) { return 0.05 * Math.sin(t * 0.9) + 0.03 * Math.sin(t * 2.3); }
+SHOTS.cl_pipfall = (u, T, t) => { cloudCommon(); const d = lerp(4, 22, u); povCam(d, t, -0.55 + pipSway(t), 0.3 + 0.1 * u); setCloudUniforms(d, v3(0, -999, 0), 0, 0, 1.15, 0); updateIce(t, 0.5, 2.5); };
+SHOTS.cl_ammonia = (u, T, t) => { cloudCommon(); const d = lerp(18, 36, u); povCam(d, t, -0.35 + pipSway(t), 1.2 + 0.15 * u); setCloudUniforms(d, v3(0, -999, 0), 0, 0, 1.1, 0); updateIce(t, 1.0, 3.2); };
+SHOTS.cl_brown = (u, T, t) => { cloudCommon(); const d = lerp(44, 66, u); povCam(d, t, -0.25 + pipSway(t), 2.0 + 0.2 * u); setCloudUniforms(d, v3(0, -999, 0), 0, 0, 1.15, 0); updateIce(t, 0.15, 3.0); };
+function strikes(t, list) { let I = 0, P = v3(0, -999, 0), k = -1;
+  const f3 = new THREE.Vector3(); ccam.getWorldDirection(f3); f3.y = 0; f3.normalize(); const sd = v3(-f3.z, 0, f3.x);
+  list.forEach(([tt, x, y, z], i) => { const dt = t - tt; if (dt >= 0 && dt < 0.7) { const f = Math.exp(-dt * 5) * (0.75 + 0.25 * Math.sin(dt * 90)); if (f > I) { I = f; P = ccam.position.clone().addScaledVector(f3, 140 + z * 0.3).addScaledVector(sd, x).add(v3(0, y + ccam.position.y * 0 , 0)); P.y = ccam.position.y - 60 - Math.abs(y + 1000) % 40; k = i; } } }); return { I, P, k }; }
+SHOTS.cl_lightning = (u, T, t) => { cloudCommon(); const d = lerp(78, 92, u); povCam(d, t, -0.65 + pipSway(t), 2.6 + 0.1 * u);
+  const t0 = t - u * T; const s = strikes(t, [[t0 + T * 0.10, 60, -d - 70, -90], [t0 + T * 0.45, -120, -d - 60, -40], [t0 + T * 0.62, 20, -d - 55, -70], [t0 + T * 0.85, 150, -d - 80, -160]]);
+  const F = s.P.clone(); setCloudUniforms(d, F, 2.2 * s.I, 0, 0.75, 0); flashGlow.position.copy(F); flashGlow.material.opacity = 0.9 * s.I;
+  if (s.k >= 0) { makeBolt(F.clone().add(v3(0, 40, 0)), 90, 77 + s.k * 13); boltMat.opacity = Math.min(1, s.I * 2); bolt.position.set(0, 0, 0); bolt.position.add(ccam.position.clone().setY(0)); } updateIce(t, 0.1, 3.0); };
+SHOTS.cl_hail = (u, T, t) => { cloudCommon(); const d = lerp(92, 102, u); povCam(d, t, -0.5 + pipSway(t), 2.9); const t0 = t - u * T;
+  const s = strikes(t, [[t0 + T * 0.3, -80, -d - 60, -120], [t0 + T * 0.8, 90, -d - 70, -90]]); setCloudUniforms(d, s.P, 2.0 * s.I, 0, 0.7, 0); flashGlow.position.copy(s.P); flashGlow.material.opacity = 0.8 * s.I;
+  const fwd = new THREE.Vector3(); ccam.getWorldDirection(fwd);
+  hail.forEach((h, i) => { const ud = h.userData; const ph = ((t * 0.9 + ud.off * 5) % 2.2) / 2.2; h.visible = true;
+    const base = ccam.position.clone().addScaledVector(fwd, 3 + ud.r).add(v3(Math.cos(ud.a) * ud.r * 0.8, 0, Math.sin(ud.a) * ud.r * 0.8));
+    h.position.copy(base).add(v3(0, lerp(-10, 10, ph), 0)); h.scale.setScalar(ud.s); h.rotation.set(t * 2 + i, t * 3, 0); });
+  // one mushball flies straight into the lens
+  const hit = 0.55; const hp = seg(u, hit - 0.12, hit); const h0 = hail[0]; h0.scale.setScalar(0.3);
+  h0.position.copy(ccam.position).addScaledVector(fwd, lerp(6, 0.3, hp)).add(v3(0, lerp(-2.5, 0, hp), 0)); h0.visible = u < hit;
+  smear.material.opacity = u >= hit ? 0.6 * Math.exp(-(u - hit) * 1.2) : 0; hailL.position.copy(ccam.position).add(v3(0, 2, 0)); hailL.intensity = 2.5;
+  updateIce(t, 0.1, 3.0); };
+SHOTS.cl_deep = (u, T, t) => { cloudCommon(); const d = lerp(150, 185, u); povCam(d, t, -0.3 + pipSway(t), 3.4 + 0.1 * u); setCloudUniforms(d, v3(0, -999, 0), 0, 1.6, 1.0, 0); beamMat.uniforms.I.value = 1.0; updateIce(t, 0.35, 1.6); ice.material.color.setHex(0xffc890); };
+SHOTS.cl_down = (u, T, t) => { cloudCommon(); const d = lerp(188, 200, u); povCam(d, t, -1.45, 3.6 + 0.3 * u); setCloudUniforms(d, v3(0, -999, 0), 0, 1.8, 1.0, 0); beamMat.uniforms.I.value = 1.2; updateIce(t, 0.45, 1.2); ice.material.color.setHex(0xffc890); };
+SHOTS.cl_last = (u, T, t) => { cloudCommon(); const d = lerp(205, 212, u); povCam(d, t, -0.4 + 0.08 * Math.sin(t * 9) * u, 3.7); setCloudUniforms(d, v3(0, -999, 0), 0, 1.5 * (1 - 0.5 * u), 1.0, 0); beamMat.uniforms.I.value = 1.0 - 0.5 * u; updateIce(t, 0.4, 1.0); ice.material.color.setHex(0xffb070); };

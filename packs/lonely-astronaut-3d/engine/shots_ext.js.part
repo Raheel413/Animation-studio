@@ -1,0 +1,25 @@
+// ---------- SECTION ----------
+SHOTS.sec_cut = (u, T, t) => { useScene(sec, secCam); bloom.strength = 0.4; bloom.threshold = 0.9; bokeh.uniforms.aperture.value = 0;
+  secJup.rotation.y = 0; const k = seg(u, 0.0, 1.0);
+  secCam.fov = 32; secCam.position.set(lerp(2.6, 1.15, k), lerp(1.2, 1.05, k), lerp(3.4, 1.55, k)); secCam.lookAt(lerp(0.15, 0.35, k), lerp(0.2, 0.82, k), 0); secCam.updateProjectionMatrix();
+  const pts = []; LBL.forEach(([s, a, b], i) => { const vis = seg(u, 0.12 + i * 0.16, 0.24 + i * 0.16); s.material.opacity = vis; s.position.copy(b); if (vis > 0.01) pts.push(a.x, a.y, a.z, b.x - 0.01, b.y, b.z); });
+  leaderG.setAttribute('position', new THREE.Float32BufferAttribute(pts.length ? pts : [0, 0, 0, 0, 0, 0], 3));
+  secPip.position.set(0.01, lerp(0.997, 0.86, seg(u, 0.1, 0.95)), 0.004); secPip.material.opacity = 0.9 * (0.6 + 0.4 * Math.sin(t * 6));
+  return { focus: 2 }; };
+// ---------- EXTERIORS (space scene, skimming Jupiter's cloud tops) ----------
+function lowAlt() { jupAtm.material.uniforms.k.value = 0.12; jup.material.uniforms.detailAmt.value = 1.3; }
+function frameAt(lat, lon, alt) { const P = jupPoint(lat, lon, alt); const up = P.clone().normalize(); const fwd = v3(-Math.sin(lon * Math.PI / 180), 0, Math.cos(lon * Math.PI / 180)).normalize(); const side = fwd.clone().cross(up).normalize(); return { P, up, fwd, side }; }
+SHOTS.x_drop = (u, T, t) => { spaceCommon(t, 0.8); lowAlt(); const F = frameAt(-12, 214, 1.6 + 1.2 * seg(u, 0.4, 1.0));
+  const shipP = F.P.clone().addScaledVector(F.fwd, 6 * u); ship.position.copy(shipP);
+  const nose = F.fwd.clone().addScaledVector(F.up, 0.5 * seg(u, 0.4, 1.0)).normalize(); ship.quaternion.setFromRotationMatrix(new THREE.Matrix4().lookAt(v3(0, 0, 0), nose.clone().negate(), F.up));
+  const rel = Math.max(0, u - 0.15); pipSpace.visible = u > 0.15; const pipP = F.P.clone().addScaledVector(F.fwd, 6 * Math.min(u, 0.15) + 2.5 * rel).addScaledVector(F.up, -0.9 - 5 * Math.pow(rel, 1.3)); pipSpace.position.copy(pipP); pipSpace.up.copy(F.up); pipSpace.lookAt(pipP.clone().add(F.fwd)); pipSpace.scale.setScalar(0.7); setPipLight(pipSpace, 1);
+  chute.visible = u > 0.3; const ck = Math.min(1, Math.max(0.05, (u - 0.3) * 5)); chute.position.copy(pipP).addScaledVector(F.up, 3.2 * ck); chute.scale.setScalar(ck * 0.8); chute.quaternion.setFromUnitVectors(v3(0, 1, 0), F.up);
+  scam.fov = 44; scam.position.copy(F.P).addScaledVector(F.side, 13).addScaledVector(F.fwd, -3 + 3 * u).addScaledVector(F.up, 5.5); scam.up.copy(F.up); scam.lookAt(shipP.clone().lerp(pipP, 0.45)); scam.updateProjectionMatrix();
+  plasmaMat.uniforms.I.value = 0; wakeMat.uniforms.I.value = 0; plasmaL.intensity = 0; jup.material.uniforms.detailScale.value = 90; return { focus: 10 }; };
+SHOTS.x_emerge = (u, T, t) => { spaceCommon(t, 0.8); lowAlt(); const F = frameAt(-10, 222 + 0.25 * u, lerp(0.3, 9, Math.pow(u, 1.3)));
+  ship.position.copy(F.P); const nose = F.fwd.clone().addScaledVector(F.up, 0.45).normalize(); ship.quaternion.setFromRotationMatrix(new THREE.Matrix4().lookAt(v3(0, 0, 0), nose.clone().negate(), F.up));
+  pipSpace.visible = false; chute.visible = false;
+  const C = frameAt(-10, 221.6, 0.9); scam.fov = 40; scam.position.copy(C.P).addScaledVector(C.side, -24); scam.up.copy(C.up); scam.lookAt(F.P.clone().lerp(C.P.clone().addScaledVector(C.fwd, 40), 0.3)); scam.updateProjectionMatrix();
+  plasmaMat.uniforms.I.value = 0.35 * (1 - seg(u, 0.0, 0.4)); plasmaMat.uniforms.hot.value = 0.6; wakeMat.uniforms.I.value = 0; plasmaL.intensity = 6 * (1 - seg(u, 0.0, 0.4)); jup.material.uniforms.detailScale.value = 90; return { focus: 12 }; };
+SHOTS.sp_title = (u, T, t) => { spaceCommon(t, 0.0); scam.fov = 30; scam.up.set(0, 1, 0); const d = lerp(5200, 4300, u); const a = Math.atan2(SUN_DIR.z, SUN_DIR.x) - 0.35 + 0.08 * u; scam.position.set(Math.cos(a) * d, 500, Math.sin(a) * d); const sv = v3(-Math.sin(a), 0, Math.cos(a)); scam.lookAt(sv.multiplyScalar(-1100).add(v3(0, 650, 0))); scam.updateProjectionMatrix(); bokeh.uniforms.aperture.value = 0; return { focus: d }; };
+SHOTS.sp_end = (u, T, t) => { spaceCommon(t, 0.0); scam.fov = 30; scam.up.set(0, 1, 0); const d = lerp(4200, 6200, u); const a = Math.atan2(SUN_DIR.z, SUN_DIR.x) + 0.5 - 0.06 * u; scam.position.set(Math.cos(a) * d, 900, Math.sin(a) * d); scam.lookAt(0, 1500, 0); scam.updateProjectionMatrix(); bokeh.uniforms.aperture.value = 0; return { focus: d }; };
