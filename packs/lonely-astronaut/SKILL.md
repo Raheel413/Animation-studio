@@ -86,3 +86,11 @@ About 0.2 s per frame (24 fps), so ~30 min per 5 min of film on one process. Pul
 - Text on a cream hull disappears: use dark label plates.
 - Blender `bpy.data.objects[0]` is alphabetical, not creation order.
 - Close Chrome tabs you open; one download per tab.
+
+## 10. Film engine v2: pose rig + director's review (Dec 2026)
+The newer look for space shots, from proofs 2 and 3. Read these before building an episode:
+- `references/look-bible.md`: quality rules (light, value, depth, motion, eyes, captions, grade, QA).
+- `references/film-engine.md` and `references/space-assets.md`: the three.js film engine (`engine/film.html`) with real NASA models, a Saturn 8K map, the Tycho star map and a ray-traced black hole. Fetch the assets with `scripts/get_space_assets.sh`.
+- `references/pose-rig.md`: how Astro moves in `engine/film_rig.html`. Six pose cutouts (`assets/poses/`: sit, pushoff, reach, tumble, lookback, wave) made in Google Flow from `full.jpg`, swapped with anticipation, a motion-blur smear and overshoot; eyes redrawn in code (blink, look, widen). New poses: generate them in Flow, then run `scripts/make_poses.py` (cutout, defringe, colour-match, eye measurement).
+- `references/director-review.md`: the "Nolan strict" review. `scripts/review_pack.py` builds contact sheets, cut sheets, motion strips and a loudness/glitch report. A fresh reviewer agent scores the cut and returns must-fixes. Up to 3 rounds; nothing ships before it passes.
+- `skill/SKILL.md`: the matching Claude skill (lonely-astronaut) that drives all of this.
